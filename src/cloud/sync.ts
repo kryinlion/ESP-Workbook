@@ -13,6 +13,7 @@ import { flushAllDocStores } from '../core/docstore';
 import { timeline } from '../timeline/model';
 import { meetingsStore } from '../meetings/model';
 import { moneyStore } from '../money/model';
+import { stories } from '../story/model';
 
 interface SyncState { uid: string; base: Entries; cursor: number; joined: boolean }
 const KEY = '_sync';
@@ -72,12 +73,13 @@ export function createSync(fs: Firestore, storage: FirebaseStorage, onStatus: (s
         if (!same(now, local)) { running = false; onStatus({ running: false }); return; }
         // Private fields never sync, so take them from what is on screen RIGHT NOW (not the snapshot
         // from the start of this cycle) — typing a contact while a sync runs can never be undone.
-        const live = { ...docs, project: project(), timeline: timeline.get(), meetings: meetingsStore.get(), money: moneyStore.get() };
+        const live = { ...docs, project: project(), timeline: timeline.get(), meetings: meetingsStore.get(), money: moneyStore.get(), stories: stories.get() };
         const next = fromEntries(result, live);
         if (!same(next.project.values, live.project.values)) await replaceProject({ ...project(), values: next.project.values, updatedAt: Date.now() });
         if (!same(next.timeline, live.timeline)) timeline.set(next.timeline as any);
         if (!same(next.meetings, live.meetings)) meetingsStore.set(next.meetings as any);
         if (!same(next.money, live.money)) moneyStore.set(next.money as any);
+        if (!same(next.stories, live.stories)) stories.set(next.stories as any);
         await flushAllDocStores();
       }
 

@@ -3,6 +3,18 @@
 Live app: https://kryinlion.github.io/ESP-Workbook/ · Desktop device preview: `/preview.html`
 Workflow: Claude commits locally → Mark pushes with GitHub Desktop → GitHub Actions deploys Pages.
 
+## ▶ Storyboard presentations (Mark 2026-12-01) — v1 BUILT
+Presentations → "Build your own" → ＋ New presentation. Code: `src/story/model.ts` (data + slide layout), `src/modules/story.tsx` (editor).
+- Every slide starts BLANK → "Pick a look" picture buttons: Big photo · 2 photos · 3 photos · Text · Photo + text · Text + photo.
+- Up to 2 blocks per slide ONLY when one is photos-only and the other text-only ("Text under" / "Text above"; ▲▼ moves them).
+- Optional slide name; unnamed slides show "Slide N"; every slide is numbered in the footer.
+- "Repeat this layout…" = N (1–20) empty slides with the same look, right after this one. Also Copy slide, Move ◀ ▶, Delete.
+- Photo picker: Camera/Photos or any photo already in the project; caption; Fill the box / Show whole photo. Spacing slider for 2–3 photos. Spell check = the iPhone keyboard's.
+- Syncs per slide (`sd:` / `ss:` entries) — tested in `npm run test:sync`.
+- NEXT ideas: pinch/drag framing inside a photo box; "Loading photos…" in the picker; drag-to-reorder in the filmstrip;
+  **Sign Post Spots** list (numbered spot cards → one slide each + work-day checklist) — Mark likes its long-term organizing potential.
+- Not yet checked on a real iPhone: the PowerPoint/PDF export of a storyboard (same renderer as the other decks).
+
 ## ▶ RESUME HERE (next session, from 2026-11-20): NAVIGATION + NEW-USER TUTORIAL
 Status: P0–P6b all built & pushed (workbook, PDF, timeline, decks/handout, meetings+agenda, money, cloud backup,
 iPhone⇄iPad sync, API key locked to app address, hologram Home tiles). Colin still waits until Mark says go.

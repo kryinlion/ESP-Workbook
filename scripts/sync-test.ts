@@ -81,6 +81,19 @@ delete phone.docs.project.values['prop.work'];
 phone.sync(); ipad.sync();
 ok('cleared answer clears on the other device', !ipad.docs.project.values['prop.work']);
 
+// Storyboard: a presentation and its slides sync; two devices editing DIFFERENT slides both keep their work
+phone.docs.stories = { schema: 1, decks: [{ id: 'sb1', title: 'Sign posts', createdAt: 1 }], slides: [
+  { id: 's1', deck: 'sb1', order: 1, blocks: [{ k: 'text', text: 'Spot 1' }], createdAt: 1 },
+  { id: 's2', deck: 'sb1', order: 2, blocks: [], createdAt: 2 },
+] };
+phone.sync(); ipad.sync();
+ok('iPad gets the storyboard', ipad.docs.stories?.decks[0]?.title === 'Sign posts' && ipad.docs.stories.slides.length === 2);
+phone.docs.stories.slides[0] = { ...phone.docs.stories.slides[0], name: 'Trailhead' };
+ipad.docs.stories.slides[1] = { ...ipad.docs.stories.slides[1], blocks: [{ k: 'photos', n: 2, pics: [null, null], gap: 0.25 }] };
+phone.sync(); ipad.sync(); phone.sync();
+const s1 = (d: any) => d.stories.slides.find((x: any) => x.id === 's1'), s2 = (d: any) => d.stories.slides.find((x: any) => x.id === 's2');
+ok('slide name from iPhone and layout from iPad both kept', s1(ipad.docs)?.name === 'Trailhead' && s2(phone.docs)?.blocks[0]?.n === 2 && s1(phone.docs)?.name === 'Trailhead' && s2(ipad.docs)?.blocks[0]?.n === 2);
+
 // Nothing changed → nothing sent
 const before = log.length; phone.sync(); ipad.sync();
 ok('no changes → nothing uploaded', log.length === before);

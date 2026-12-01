@@ -7,17 +7,22 @@ import { DECKS } from '../decks/decks';
 import { allContactEmails, emailsFor, getMeeting, meetingsStore } from '../meetings/model';
 import { moneyStore } from '../money/model';
 import { CopyEmails } from '../ui/emails';
-import { FONT, LINE, W, type Prim, type Slide } from '../decks/engine';
+import { FONT, LINE, W, type Deck, type Prim, type Slide } from '../decks/engine';
+import { flushAllDocStores } from '../core/docstore';
+import { StoryEditor, StoryList } from './story';
 
 // Presentations: pick a deck → see every slide → save as PowerPoint or PDF.
 export function Decks({ deckId, arg }: { deckId?: string; arg?: string }) {
   const p = useProject();
   timeline.use(); meetingsStore.use(); moneyStore.use();
+  if (deckId === 'story' && arg) return <StoryEditor id={arg} />;
   const def = DECKS.find((d) => d.id === deckId);
   if (!def) {
     return (
       <div class="page">
         <div class="sec-head"><h1>Presentations</h1></div>
+        <StoryList />
+        <h2 class="sb-h2">Ready-made presentations</h2>
         <p class="intro">Each presentation is built from your workbook answers and photos, so it's always up to date. Slides you haven't filled in yet are skipped.</p>
         {DECKS.filter((d) => !d.hidden).map((d) => {
           const n = d.build(p.values).slides.length;
@@ -41,12 +46,28 @@ function DeckView({ id, arg }: { id: string; arg?: string }) {
   const def = DECKS.find((d) => d.id === id)!;
   meetingsStore.use(); moneyStore.use();
   const deck = useMemo(() => def.build(p.values, arg), [p.values, timeline.get(), meetingsStore.get(), moneyStore.get(), id, arg]);
+  return (
+    <div class="page">
+      <div class="sec-head"><h1>{deck.title}</h1></div>
+      <p class="muted">{deck.slides.length} slides · {def.when}</p>
+      <SaveBar deck={deck} />
+      <CopyEmails emails={arg && getMeeting(arg) ? emailsFor(getMeeting(arg)!) : allContactEmails()} label={arg ? 'Copy attendee emails' : 'Copy contact emails'} />
+      <div class="slides">
+        {deck.slides.map((s, i) => <SlideView slide={s} n={i + 1} />)}
+      </div>
+    </div>
+  );
+}
+
+/** PowerPoint / PDF / Handout buttons for any deck. */
+export function SaveBar({ deck }: { deck: Deck }) {
+  const p = useProject();
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
   const save = (kind: 'pptx' | 'pdf' | 'handout') => async () => {
     setBusy(kind); setMsg('');
     try {
-      await flush();
+      await flush(); await flushAllDocStores();
       const r = await import('../decks/render');
       const v = p.values;
       const f = kind === 'pptx' ? await r.toPptx(deck) : kind === 'pdf' ? await r.toPdf(deck)
@@ -57,26 +78,20 @@ function DeckView({ id, arg }: { id: string; arg?: string }) {
     setBusy('');
   };
   return (
-    <div class="page">
-      <div class="sec-head"><h1>{deck.title}</h1></div>
-      <p class="muted">{deck.slides.length} slides · {def.when}</p>
+    <>
       <div class="deck-actions">
-        <button class="btn" disabled={!!busy} onClick={save('pptx')}>{busy === 'pptx' ? 'Building…' : '▶ PowerPoint'}</button>
-        <button class="btn ghost" disabled={!!busy} onClick={save('pdf')}>{busy === 'pdf' ? 'Building…' : '📄 PDF'}</button>
-        <button class="btn ghost" disabled={!!busy} onClick={save('handout')}>{busy === 'handout' ? 'Building…' : '🖨 Handout'}</button>
+        <button class="btn" disabled={!!busy || !deck.slides.length} onClick={save('pptx')}>{busy === 'pptx' ? 'Building…' : '▶ PowerPoint'}</button>
+        <button class="btn ghost" disabled={!!busy || !deck.slides.length} onClick={save('pdf')}>{busy === 'pdf' ? 'Building…' : '📄 PDF'}</button>
+        <button class="btn ghost" disabled={!!busy || !deck.slides.length} onClick={save('handout')}>{busy === 'handout' ? 'Building…' : '🖨 Handout'}</button>
       </div>
       <p class="hint">Each button opens the share sheet: tap <b>Messages</b> or <b>Mail</b> to send it (for example, to an advisor who missed the meeting), <b>Print</b> to print, or <b>Save to Files</b> to keep a copy. PowerPoint is editable in Keynote, PowerPoint, or Google Slides. Handout prints 3 slides per page with lines for notes. For an Android phone (green bubble), email is safer than a text for big files.</p>
-      <CopyEmails emails={arg && getMeeting(arg) ? emailsFor(getMeeting(arg)!) : allContactEmails()} label={arg ? 'Copy attendee emails' : 'Copy contact emails'} />
       {msg && <p class={`toast ${msg.startsWith('⚠') ? 'bad' : ''}`}>{msg}</p>}
-      <div class="slides">
-        {deck.slides.map((s, i) => <SlideView slide={s} n={i + 1} />)}
-      </div>
-    </div>
+    </>
   );
 }
 
 /** On-screen slide: the same shapes the PowerPoint/PDF get, drawn with HTML. */
-export function SlideView({ slide, n }: { slide: Slide; n: number }) {
+export function SlideView({ slide, n }: { slide: Slide; n?: number | string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [px, setPx] = useState(0); // pixels per inch
   useEffect(() => {
@@ -87,7 +102,7 @@ export function SlideView({ slide, n }: { slide: Slide; n: number }) {
       <div ref={ref} class="slide" style={{ background: `#${slide.bg}` }}>
         {px > 0 && slide.prims.map((pr) => <PrimView p={pr} px={px} />)}
       </div>
-      <figcaption>{n}</figcaption>
+      {n !== undefined && <figcaption>{n}</figcaption>}
     </figure>
   );
 }

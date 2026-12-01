@@ -51,6 +51,9 @@ export function toEntries(docs: Record<string, any>): Entries {
     for (const x of mo.expenses || []) e[`$x:${x.id}`] = x;
     for (const v of mo.events || []) e[`$e:${v.id}`] = v;
   }
+  // storyboard presentations: one entry per presentation and per slide
+  for (const d of docs.stories?.decks || []) e[`sd:${d.id}`] = d;
+  for (const s of docs.stories?.slides || []) e[`ss:${s.id}`] = s;
   return e;
 }
 
@@ -78,7 +81,12 @@ export function fromEntries(e: Entries, local: Record<string, any>): Record<stri
     expenses: pick('$x:').map(([, x]) => x).sort(byCreated),
     events: pick('$e:').map(([, v]) => v).sort(byCreated),
   };
-  return { project, timeline, meetings, money };
+  const stories = {
+    ...(local.stories || {}), schema: 1,
+    decks: pick('sd:').map(([, d]) => d).sort(byCreated),
+    slides: pick('ss:').map(([, x]) => x).sort((a: any, b: any) => a.order - b.order),
+  };
+  return { project, timeline, meetings, money, stories };
 }
 
 /** Protected fields filled on some device but empty here → "Re-enter these" list. */
