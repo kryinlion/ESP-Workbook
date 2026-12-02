@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useProject } from '../core/store';
 import { allMedia } from '../core/db';
-import { addImageBlob, mediaUrl } from '../core/media';
+import { addImageBlob, addImageFromUrl, mediaUrl, readClipboardImages } from '../core/media';
 import { scrubValues } from '../cloud/scrub';
 import { SaveBar, SlideView } from './decks';
 import {
@@ -286,6 +286,9 @@ function PhotoPicker({ picking, onClose }: { picking: Picking; onClose: () => vo
   const [ids, setIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [over, setOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const u = useUrl(pic?.id);
 
@@ -301,16 +304,79 @@ function PhotoPicker({ picking, onClose }: { picking: Picking; onClose: () => vo
     }));
   };
   const choose = (id: string) => { setPic({ id, caption: pic?.caption, whole: pic?.whole }); onClose(); };
-  const addNew = async (f?: File) => {
-    if (!f) return;
-    setBusy(true); setErr('');
-    try { choose(await addImageBlob(f, f.name)); } catch (e: any) { setErr(e.message || String(e)); }
+  // Put new photos in this box first, then fill the block's other empty boxes in order.
+  // Extras that don't fit stay in the project grid below.
+  const placeMany = (newIds: string[]): number => {
+    if (!slide || !b || !newIds.length) return 0;
+    let used = 0;
+    updateSlide(slide.id, (s) => ({
+      blocks: s.blocks.map((x, j) => {
+        if (j !== picking.block) return x;
+        if (x.k === 'split') { used = 1; return { ...x, pic: { id: newIds[0], caption: pic?.caption, whole: pic?.whole } }; }
+        if (x.k !== 'photos') return x;
+        const pics = [...x.pics];
+        const order = [picking.slot, ...pics.map((_, k) => k).filter((k) => k > picking.slot && !pics[k]), ...pics.map((_, k) => k).filter((k) => k < picking.slot && !pics[k])];
+        for (const k of order) {
+          if (used >= newIds.length) break;
+          pics[k] = k === picking.slot ? { id: newIds[used], caption: pic?.caption, whole: pic?.whole } : { id: newIds[used] };
+          used++;
+        }
+        return { ...x, pics };
+      }),
+    }));
+    return used;
+  };
+  const finish = (newIds: string[]) => {
+    const used = placeMany(newIds);
+    const extra = newIds.length - used;
+    if (extra <= 0) return onClose();
+    setIds((cur) => [...newIds.filter((i) => !cur.includes(i)), ...cur]);
+    setNote(extra > 1 ? `${extra} more photos didn't fit on this slide. They're saved in your project — pick them from the grid on another slide.` : `1 more photo didn't fit on this slide. It's saved in your project — pick it from the grid on another slide.`);
+  };
+  const addBlobs = async (blobs: Blob[]) => {
+    if (!blobs.length) return;
+    setBusy(true); setErr(''); setNote('');
+    try {
+      const out: string[] = [];
+      for (const f of blobs) out.push(await addImageBlob(f, (f as File).name));
+      finish(out);
+    } catch (e: any) { setErr(e.message || String(e)); }
     setBusy(false);
   };
+  const fromLink = async (url: string) => {
+    setBusy(true); setErr(''); setNote('');
+    try { finish([await addImageFromUrl(url)]); } catch (e: any) { setErr(e.message || String(e)); }
+    setBusy(false);
+  };
+  const pasteBtn = async () => {
+    setErr('');
+    try {
+      const got = await readClipboardImages();
+      if (got.length) return addBlobs(got);
+      const t = await navigator.clipboard.readText?.();
+      if (t && /^https?:\/\//.test(t.trim())) return fromLink(t.trim());
+      setErr('No image on the clipboard. Copy a photo first (long-press → Copy).');
+    } catch (e: any) { setErr(e.message?.includes('Paste') ? e.message : 'Long-press inside the dashed box and choose Paste.'); }
+  };
+  const onPasteEvt = (e: ClipboardEvent) => {
+    const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
+    if (files.length) { e.preventDefault(); addBlobs(files); return; }
+    const t = e.clipboardData?.getData('text') || '';
+    if (/^https?:\/\//.test(t.trim())) { e.preventDefault(); fromLink(t.trim()); }
+  };
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault(); setOver(false);
+    const files = Array.from(e.dataTransfer?.files || []).filter((f) => f.type.startsWith('image/'));
+    if (files.length) return addBlobs(files);
+    const t = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain');
+    if (t && /^https?:\/\//.test(t.trim())) fromLink(t.trim());
+  };
+  const room = !b ? 1 : b.k === 'photos' ? 1 + b.pics.filter((x, k) => k !== picking.slot && !x).length : 1;
   if (!b) return null;
   return (
     <div class="sheet-bg" onClick={onClose}>
-      <div class="sheet sb-picker" onClick={(e) => e.stopPropagation()}>
+      <div class={`sheet sb-picker${over ? ' over' : ''}`} onClick={(e) => e.stopPropagation()}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop as any}>
         <div class="row-btns" style={{ marginTop: 0 }}>
           <h2 class="sheet-title">{pic ? 'Photo' : 'Add a photo'}</h2>
           <span class="spacer" />
@@ -327,8 +393,18 @@ function PhotoPicker({ picking, onClose }: { picking: Picking; onClose: () => vo
             <button class="btn ghost small" onClick={() => { setPic(null); onClose(); }}>Remove photo from slide</button>
           </div>
         )}
-        <button class="btn wide" disabled={busy} onClick={() => fileRef.current?.click()}>{busy ? 'Adding…' : '📷 Camera / Photos'}</button>
-        <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; (e.target as HTMLInputElement).value = ''; addNew(f); }} />
+        <button class="btn wide" disabled={busy} onClick={() => fileRef.current?.click()}>{busy ? 'Adding…' : room > 1 ? `📷 Camera / Photos (up to ${room})` : '📷 Camera / Photos'}</button>
+        <input ref={fileRef} type="file" accept="image/*" multiple={room > 1} hidden onChange={(e) => { const fs = Array.from((e.target as HTMLInputElement).files || []); (e.target as HTMLInputElement).value = ''; addBlobs(fs); }} />
+        <div class="add-row sb-more">
+          <button type="button" class="btn ghost small" disabled={busy} onClick={pasteBtn}>📋 Paste</button>
+          <button type="button" class="btn ghost small" disabled={busy} onClick={() => setLinkOpen(!linkOpen)}>🔗 Web link</button>
+        </div>
+        {linkOpen && <LinkBox onGo={fromLink} busy={busy} />}
+        <div class="paste-zone" contentEditable tabIndex={0} aria-label="Paste or drop a photo here"
+          onPaste={onPasteEvt as any} onInput={(e) => { (e.target as HTMLElement).innerHTML = ''; }}>
+          {busy ? 'Adding…' : 'Or drop a photo here, or long-press here to paste'}
+        </div>
+        {note && <p class="sb-note">{note}</p>}
         {err && <p class="err">{err}</p>}
         {ids.length > 0 && <h3 class="sb-h3">{pic ? 'Or swap for a photo already in your project' : 'Or pick one already in your project'}</h3>}
         <div class="sb-grid">{ids.map((id) => <GridThumb id={id} on={id === pic?.id} onPick={() => choose(id)} />)}</div>
@@ -340,4 +416,14 @@ function PhotoPicker({ picking, onClose }: { picking: Picking; onClose: () => vo
 function GridThumb({ id, on, onPick }: { id: string; on: boolean; onPick: () => void }) {
   const u = useUrl(id);
   return <button class={`sb-gthumb${on ? ' on' : ''}`} onClick={onPick} aria-label="Use this photo">{u ? <img src={u} alt="" loading="lazy" /> : null}</button>;
+}
+
+function LinkBox({ onGo, busy }: { onGo: (u: string) => void; busy: boolean }) {
+  const [v, setV] = useState('');
+  return (
+    <form class="linkbox" onSubmit={(e) => { e.preventDefault(); if (v.trim()) onGo(v.trim()); }}>
+      <input class="inp" type="url" inputMode="url" autoCapitalize="off" placeholder="https://…/image.jpg" value={v} onInput={(e: any) => setV(e.target.value)} />
+      <button class="btn small" disabled={busy}>Add</button>
+    </form>
+  );
 }
